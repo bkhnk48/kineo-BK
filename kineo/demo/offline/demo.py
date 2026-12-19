@@ -63,6 +63,7 @@ def main(
     reference_pose3d_dir: str | None = None,
     reference_subject_map: str | None = None,
     gvhmr_association: str | None = None,
+    track_assoc_dir: str | None = None,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print_system_info(device)
@@ -87,6 +88,7 @@ def main(
             reference_pose3d_dir,
             reference_subject_map,
             gvhmr_association,
+            track_assoc_dir,
         )
 
     pipeline = Pipeline.build_pipeline_from_config(cfg, device)
@@ -109,6 +111,7 @@ def configure_gvhmr_inputs(
     reference_pose3d_dir: str | None,
     reference_subject_map: str | None,
     gvhmr_association: str | None = None,
+    track_assoc_dir: str | None = None,
 ):
     """Point the GVHMR stages of the config at the per-video GVHMR results."""
     stages = cfg.pipeline.stages
@@ -138,6 +141,8 @@ def configure_gvhmr_inputs(
     load_cfg.view_dirs = view_dirs
     if gvhmr_association is not None:
         load_cfg.subject_association = gvhmr_association
+    if track_assoc_dir is not None:
+        load_cfg.association_store_dir = track_assoc_dir
 
     if gvhmr_subject_map is not None:
         per_video = _read_json(gvhmr_subject_map)
@@ -220,8 +225,16 @@ def cli():
         choices=["map", "hungarian"],
         default=None,
         help="How person ids are matched across views: 'map' keeps the tracker ids (renamed by --gvhmr-subject-map), "
-        "'hungarian' matches every view to the first one without ground truth from GVHMR's hmr4d_results_<person>.pt. "
+        "'hungarian' matches every view to the first one without ground truth with the shared track-assoc package, "
+        "from GVHMR's hmr4d_results_<person>.pt (reads or writes <gvhmr-dir>/track_assoc/v1/<camA>__<camB>.json). "
         "Defaults to the config's subject_association.",
+    )
+    parser.add_argument(
+        "--track-assoc-dir",
+        type=str,
+        default=None,
+        help="Folder of the shared track-assoc files used by --gvhmr-association hungarian "
+        "(default: <gvhmr-dir>/track_assoc).",
     )
     parser.add_argument(
         "--reference-pose3d-dir",
@@ -256,6 +269,7 @@ def cli():
         reference_pose3d_dir=args.reference_pose3d_dir,
         reference_subject_map=args.reference_subject_map,
         gvhmr_association=args.gvhmr_association,
+        track_assoc_dir=args.track_assoc_dir,
     )
 
 if __name__ == "__main__":

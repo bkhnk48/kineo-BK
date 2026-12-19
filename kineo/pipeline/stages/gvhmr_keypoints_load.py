@@ -34,19 +34,14 @@ person in every view. Two modes (runtime_cfg.subject_association):
 * "map": ids are kept as the trackers numbered them, renamed by subject_id_map
   (--gvhmr-subject-map) when given;
 * "hungarian": every view is matched to the reference view without ground
-  truth, calibration or intrinsics, from GVHMR's own 3D results
-  (<view_dir>/hmr4d_results_<person>.pt, smpl_params_incam). For two tracks of
-  the same person seen by two static cameras:
-    - G_ref(t) G_other(t)^T, G = global_orient (body -> camera), is the constant
-      camera-to-camera rotation, whereas for two different people it drifts as
-      they turn independently: c_rot = median angle to the chordal mean;
-    - the local joint rotations (body_pose) do not depend on the viewpoint:
-      c_pose = median geodesic angle between them.
-  cost = weighted mean of c_rot and c_pose (degrees) over the frames both tracks
-  observed; scipy's linear_sum_assignment picks the matching, and a pair costing
-  more than association_max_cost_deg is left unmatched (bystander, wrong track).
-  Matched tracks take the id of their reference-view track; unmatched ones get a
-  "<view_id>_<person>" id of their own.
+  truth, calibration or intrinsics by the shared track-assoc package (the same
+  matching AlignFuse, MUC, UncalibPose... read), from GVHMR's own 3D results
+  (<view_dir>/hmr4d_results_<person>.pt). Each camera pair is matched once and
+  stored in <association_store_dir>/v1/<camA>__<camB>.json (default store:
+  <folder holding the camera folders>/track_assoc): if another method or run
+  already made that file it is read, otherwise it is computed and written.
+  Cameras are named after their folders. Matched tracks take the id of their
+  reference-view track; unmatched ones get a "<view_id>_<person>" id of their own.
 """
 
 from __future__ import annotations
@@ -89,9 +84,14 @@ class GVHMRKeypointsLoadRuntimeConfig:
     # the same id in every view, e.g. {"view_1": {"p0": "p1", "p1": "p0"}}.
     subject_id_map: dict[str, dict[str, str]] | None = None
     # "map" (subject_id_map, or ids as numbered by the trackers) or "hungarian"
-    # (ground-truth-free matching to the reference view, see the module docstring).
+    # (ground-truth-free matching with the track-assoc package, see the module docstring).
     subject_association: str = "map"
     association_reference_view: str = "view_0"
+    # Folder of the track-assoc files (default: <folder holding the camera folders>/track_assoc).
+    association_store_dir: str | None = None
+    # When an association file was made from other GVHMR results: "error" or "recompute".
+    association_on_stale: str = "error"
+    # Matching parameters; other values than track-assoc's defaults are stored in another folder.
     association_min_overlap_frames: int = 30
     association_max_cost_deg: float = 25.0
     association_weight_rot: float = 1.0
@@ -157,6 +157,7 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
             )
 
         tracks_per_view = {v["view_id"]: _load_view_tracks(Path(view_dirs[v["view_id"]])) for v in views}
+        self.association_files: dict[str, str] = {}
 
         if runtime_cfg.subject_association == "hungarian":
             if subject_id_map:
@@ -164,7 +165,7 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
                     "subject_association='hungarian' computes the cross-view ids itself: "
                     "do not also pass subject_id_map (--gvhmr-subject-map)."
                 )
-            subject_id_map = _hungarian_subject_map(tracks_per_view, view_dirs, runtime_cfg)
+            subject_id_map, self.association_files = _hungarian_subject_map(tracks_per_view, view_dirs, runtime_cfg)
         elif runtime_cfg.subject_association != "map":
             raise ValueError(
                 f"subject_association must be 'map' or 'hungarian', got {runtime_cfg.subject_association!r}"
@@ -294,109 +295,72 @@ def _to_container(value):
     return value
 
 
-HMR4D_FILE_TEMPLATE = "hmr4d_results_{}.pt"
-
-
 def _hungarian_subject_map(
     tracks_per_view: dict[str, list[_PersonTrack]],
     view_dirs: dict[str, str],
     cfg: GVHMRKeypointsLoadRuntimeConfig,
-) -> dict[str, dict[str, str]]:
-    """Ground-truth-free cross-view ids: every view is matched to the reference view (module docstring)."""
-    from scipy.optimize import linear_sum_assignment
+) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    """Cross-view ids from the shared track-assoc files; also returns view_id -> association file."""
+    try:
+        from track_assoc import AssociationParams, get_or_create
+    except ImportError as e:
+        raise ImportError(
+            "subject_association='hungarian' needs the track-assoc package: it is declared in pyproject.toml, "
+            "run `pixi install`."
+        ) from e
 
     ref = cfg.association_reference_view
     if ref not in tracks_per_view:
         raise ValueError(f"association_reference_view {ref!r} is not one of the views {list(tracks_per_view)}")
-    smpl = {
-        view_id: {t.local_id: _load_hmr4d_rotations(Path(view_dirs[view_id]), t.local_id) for t in tracks}
-        for view_id, tracks in tracks_per_view.items()
-    }
-    ref_ids = [t.local_id for t in tracks_per_view[ref]]
-    subject_map: dict[str, dict[str, str]] = {ref: {i: i for i in ref_ids}}
+    cameras = {view_id: Path(view_dirs[view_id]).name for view_id in tracks_per_view}
+    if len(set(cameras.values())) != len(cameras):
+        raise ValueError(f"track-assoc names cameras after their folders, which must differ: {cameras}")
+    params = AssociationParams(
+        min_overlap_frames=int(cfg.association_min_overlap_frames),
+        max_cost_deg=float(cfg.association_max_cost_deg),
+        weight_rot=float(cfg.association_weight_rot),
+        weight_pose=float(cfg.association_weight_pose),
+    )
 
+    ref_cam = cameras[ref]
+    ref_ids = {t.local_id for t in tracks_per_view[ref]}
+    subject_map: dict[str, dict[str, str]] = {ref: {i: i for i in sorted(ref_ids)}}
+    files: dict[str, str] = {}
     for view_id, tracks in tracks_per_view.items():
         if view_id == ref:
             continue
-        other_ids = [t.local_id for t in tracks]
-        n, m = len(ref_ids), len(other_ids)
-        cost = np.full((n, m), np.inf)
-        detail = {}
-        for a, ra in enumerate(ref_ids):
-            for b, ob in enumerate(other_ids):
-                c = _association_cost(smpl[ref][ra], smpl[view_id][ob], cfg)
-                if c is not None:
-                    cost[a, b] = c[0]
-                    detail[(ra, ob)] = c
-        # Square problem with "unmatched" slots: leaving one side of a pair unmatched costs
-        # max_cost / 2, so a pair is kept only when it costs less than max_cost.
-        big = 1e6
-        half = cfg.association_max_cost_deg / 2.0
-        full = np.full((n + m, m + n), big)
-        full[:n, :m] = np.where(np.isfinite(cost), cost, big)
-        full[np.arange(n), m + np.arange(n)] = half
-        full[n + np.arange(m), np.arange(m)] = half
-        full[n:, m:] = 0.0
-        rows, cols = linear_sum_assignment(full)
+        cam = cameras[view_id]
+        assoc = get_or_create(
+            {ref_cam: view_dirs[ref], cam: view_dirs[view_id]},
+            cfg.association_store_dir,
+            params=params,
+            on_stale=cfg.association_on_stale,
+        )
+        files[view_id] = str(assoc.path)
+        to_ref = assoc.match(cam, ref_cam)
+        subject_map[view_id] = {t.local_id: to_ref.get(t.local_id, f"{view_id}_{t.local_id}") for t in tracks}
 
-        view_map = {ob: f"{view_id}_{ob}" for ob in other_ids}
-        for r, c in zip(rows, cols):
-            if r < n and c < m and np.isfinite(cost[r, c]) and cost[r, c] < cfg.association_max_cost_deg:
-                view_map[other_ids[c]] = ref_ids[r]
-        subject_map[view_id] = view_map
-
-        print(f"[GVHMR] Hungarian association {view_id} -> {ref} (cost = weighted mean of c_rot, c_pose, degrees):")
-        for (ra, ob), (c, c_rot, c_pose, n_frames) in sorted(detail.items()):
-            chosen = " <- matched" if view_map[ob] == ra else ""
+        print(
+            f"[GVHMR] Track association {view_id} ({cam}) -> {ref} ({ref_cam}): "
+            f"{'computed and written to' if assoc.created else 'read from'} {assoc.path}"
+        )
+        for s in assoc.subjects.values():
             print(
-                f"[GVHMR]   {ref}:{ra} vs {view_id}:{ob}: cost {c:5.1f} "
-                f"(c_rot {c_rot:5.1f}, c_pose {c_pose:5.1f}, {n_frames} frames){chosen}"
+                f"[GVHMR]   {ref_cam}:{s['tracks'][ref_cam]} <-> {cam}:{s['tracks'][cam]}: cost {s['cost_deg']:.1f} deg "
+                f"(c_rot {s['c_rot_deg']:.1f}, c_pose {s['c_pose_deg']:.1f}, {s['overlap_frames']} frames)"
             )
-        unmatched = [ob for ob, s in view_map.items() if s not in ref_ids]
+        unmatched = [t.local_id for t in tracks if t.local_id not in to_ref]
         if unmatched:
             print(f"[GVHMR]   {view_id}: no match for {unmatched}, kept as separate subject(s).")
-    return subject_map
-
-
-def _load_hmr4d_rotations(view_dir: Path, local_id: str) -> dict:
-    path = view_dir / HMR4D_FILE_TEMPLATE.format(local_id)
-    if not path.exists():
-        raise FileNotFoundError(
-            f"subject_association='hungarian' needs GVHMR's 3D results next to the keypoints: {path} is missing."
+        unknown = sorted(set(to_ref.values()) - ref_ids) + sorted(
+            set(to_ref) - {t.local_id for t in tracks}
         )
-    r = _torch_load(path)
-    params = r["smpl_params_incam"]
-    global_orient = np.asarray(params["global_orient"], dtype=np.float64).reshape(-1, 3)
-    body_pose = np.asarray(params["body_pose"], dtype=np.float64).reshape(global_orient.shape[0], -1, 3)
-    n = global_orient.shape[0]
-    frame_ids = np.asarray(r["frame_ids"], dtype=np.int64).reshape(-1) if "frame_ids" in r else np.arange(n)
-    observed = np.asarray(r["observed_mask"], dtype=bool).reshape(-1) if "observed_mask" in r else np.ones(n, bool)
-    return {"frame_ids": frame_ids, "observed": observed, "global_orient": global_orient, "body_pose": body_pose}
-
-
-def _association_cost(a: dict, b: dict, cfg: GVHMRKeypointsLoadRuntimeConfig):
-    """(cost, c_rot, c_pose, n_frames) over the frames both tracks observed, or None if too few."""
-    from scipy.spatial.transform import Rotation
-
-    ia = {int(f): i for i, f in enumerate(a["frame_ids"]) if a["observed"][i]}
-    ib = {int(f): i for i, f in enumerate(b["frame_ids"]) if b["observed"][i]}
-    common = sorted(set(ia) & set(ib))
-    if len(common) < cfg.association_min_overlap_frames:
-        return None
-    ra = [ia[f] for f in common]
-    rb = [ib[f] for f in common]
-
-    # Implied rotation between the two cameras; constant over time for the same person.
-    rel = Rotation.from_rotvec(a["global_orient"][ra]) * Rotation.from_rotvec(b["global_orient"][rb]).inv()
-    c_rot = float(np.degrees(np.median((rel.mean().inv() * rel).magnitude())))
-
-    pa = Rotation.from_rotvec(a["body_pose"][ra].reshape(-1, 3))
-    pb = Rotation.from_rotvec(b["body_pose"][rb].reshape(-1, 3))
-    c_pose = float(np.degrees(np.median((pa.inv() * pb).magnitude())))
-
-    w_rot, w_pose = cfg.association_weight_rot, cfg.association_weight_pose
-    cost = (w_rot * c_rot + w_pose * c_pose) / max(w_rot + w_pose, 1e-9)
-    return cost, c_rot, c_pose, len(common)
+        if unknown:
+            print(
+                f"[GVHMR] Warning: the association matches track(s) {unknown} that have no 2D keypoints here: "
+                "the keypoints and the hmr4d_results files do not list the same tracks."
+            )
+    return subject_map, files
 
 
 def _load_view_tracks(view_dir: Path) -> list[_PersonTrack]:

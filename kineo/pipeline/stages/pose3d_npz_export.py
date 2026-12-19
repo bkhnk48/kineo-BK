@@ -22,7 +22,8 @@ Arrays (T frames, P subjects, J joints, V views; NaN where a subject has no 3D a
   keypoints_3d_ref_cam_metric (T,P,J,3)  metric_scale * keypoints_3d_ref_cam, meters
   view_ids, camera_names (V,), R (V,3,3), t (V,3) world -> camera, K (V,3,3), dist (V,D), distortion_model (V,),
   resolution_hw (V,2), subject_track_map (V,P): GVHMR track of each Kineo subject in each view ("" if none),
-  reference_view_id, reference_camera, skip_unobserved, subject_association, keypoints_format, time_offsets_s (V,)
+  reference_view_id, reference_camera, skip_unobserved, subject_association, keypoints_format, time_offsets_s (V,),
+  track_association_files (V,): track-assoc file each view's ids came from ("" for the reference view or the "map" mode)
 GVHMR frames are taken to be the global frames, which holds when --target-fps is the videos' frame rate.
 """
 
@@ -149,6 +150,9 @@ class Pose3DNpzExportStage(PipelineStage[Pose3DNpzExportRuntimeConfig]):
             reference_camera=np.array(camera_names[ref]),
             skip_unobserved=np.array(bool(gvhmr_cfg.skip_unobserved) if gvhmr_cfg is not None else False),
             subject_association=np.array(str(gvhmr_cfg.subject_association) if gvhmr_cfg is not None else ""),
+            track_association_files=np.array(
+                [str(getattr(gvhmr_stage, "association_files", {}).get(v, "")) for v in view_ids], dtype=str
+            ),
             keypoints_format=np.array(kps[0].format if kps else ""),
             time_offsets_s=np.array([offsets.get(v, 0.0) for v in view_ids]),
         )
