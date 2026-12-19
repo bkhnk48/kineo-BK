@@ -1,0 +1,183 @@
+# Batch variant of gvhmr_keypoints_cpu.yaml for evaluation runs over many camera pairs.
+# - unmasked: every GVHMR frame is kept (skip_unobserved False), frames the tracker did not see included
+# - no Rerun recordings; annotations limited to the 3D keypoints, cameras and timings
+# - pose3d_npz_export writes <output_root_dir>/offline_demo/pose3d/<sequence_name>.npz (see the stage docstring);
+#   put hmr4d_results_pX.pt next to keypoints_2d_pX.npz in each GVHMR folder to get the GT-free metric scale
+# Run with --target-fps equal to the videos' frame rate, so that GVHMR frames are the global frames.
+
+output_root_dir: ${oc.env:OUTPUT_ROOT_DIR,./outputs}/infer_gvhmr_keypoints
+use_cache: false
+batch_size: 32
+shared_intrinsics: true
+pipeline:
+  seed: 19
+  stages:
+    gvhmr_keypoints_load:
+      _target_: kineo.pipeline.stages.gvhmr_keypoints_load.GVHMRKeypointsLoadStage
+      name: GVHMR Keypoints Load
+      order: 5
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.gvhmr_keypoints_load.GVHMRKeypointsLoadRuntimeConfig
+        view_dirs: {}
+        subject_id_map: null
+        skip_unobserved: false
+        bbox_keypoint_min_score: 0.3
+        bbox_margin: 0.1
+        estimate_intrinsics: true
+        tracking_bbox_min_agreement: 0.5
+    global_time_resampling:
+      _target_: kineo.pipeline.stages.global_time_resampling.GlobalTimeResamplingStage
+      name: Global Time Resampling
+      order: 30
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.global_time_resampling.GlobalTimeResamplingRuntimeConfig
+        target_fps: 30
+        interpolation_dt_thr_s: 0.3
+        show: false
+    keypoints_pairs_sampling:
+      _target_: kineo.pipeline.stages.keypoints_pairs_sampling.KeypointsPairsSamplingStage
+      name: Keypoints Pairs Sampling
+      order: 40
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.keypoints_pairs_sampling.KeypointsPairsSamplingRuntimeConfig
+        max_points_pairs: 4000
+        pair_avg_conf_score_thr: 0.5
+        keypoints_indices: null
+    sfm_camera_extrinsics_initialization:
+      _target_: kineo.pipeline.stages.sfm_camera_extrinsics_initialization.SfMCameraExtrinsicsInitializationStage
+      name: SfM Camera Extrinsics Initialization
+      order: 50
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.sfm_camera_extrinsics_initialization.SfMCameraExtrinsicsInitializationRuntimeConfig
+        ransac_confidence: 0.99
+        ransac_reproj_threshold: 3.0
+        n_refinement_iters: 200
+        tolerance_grad: 1.0e-05
+        tolerance_change: 1.0e-09
+    bundle_adjustment_sampling:
+      _target_: kineo.pipeline.stages.bundle_adjustment_sampling.BundleAdjustmentSamplingStage
+      name: Bundle Adjustment Sampling
+      order: 55
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.bundle_adjustment_sampling.BundleAdjustmentSamplingRuntimeConfig
+        n_kp_samples: 400
+        min_kp_score: 0.5
+    bundle_adjustment_1:
+      _target_: kineo.pipeline.stages.bundle_adjustment.BundleAdjustmentStage
+      name: Bundle Adjustment (First Pass)
+      order: 60
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.bundle_adjustment.BundleAdjustmentRuntimeConfig
+        device: cpu
+        n_iters: 300
+        use_lbfgs: true
+        optimize_distortion_coefficients: false
+        optimize_focal_length: false
+        optimize_principal_point: false
+        optimize_rotation: true
+        optimize_translation: true
+        shared_intrinsics: ${shared_intrinsics}
+        huber_delta: 1.0
+        tolerance_grad: 1.0e-05
+        tolerance_change: 1.0e-09
+        dist_coeffs_regularization_weight: 0.0
+    bundle_adjustment_2:
+      _target_: kineo.pipeline.stages.bundle_adjustment.BundleAdjustmentStage
+      name: Bundle Adjustment (Second Pass)
+      order: 70
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.bundle_adjustment.BundleAdjustmentRuntimeConfig
+        device: cpu
+        n_iters: 300
+        use_lbfgs: true
+        optimize_distortion_coefficients: false
+        optimize_focal_length: true
+        optimize_principal_point: false
+        optimize_rotation: true
+        optimize_translation: true
+        shared_intrinsics: ${shared_intrinsics}
+        huber_delta: 1.0
+        tolerance_grad: 1.0e-05
+        tolerance_change: 1.0e-09
+        dist_coeffs_regularization_weight: 0.0
+    bundle_adjustment_3:
+      _target_: kineo.pipeline.stages.bundle_adjustment.BundleAdjustmentStage
+      name: Bundle Adjustment (Third Pass)
+      order: 80
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.bundle_adjustment.BundleAdjustmentRuntimeConfig
+        device: cpu
+        n_iters: 300
+        optimize_distortion_coefficients: true
+        optimize_focal_length: true
+        optimize_principal_point: false
+        optimize_rotation: true
+        optimize_translation: true
+        shared_intrinsics: ${shared_intrinsics}
+        huber_delta: 1.0
+        dist_coeffs_regularization_weight: 1.0
+        use_lbfgs: true
+    mvs_triangulation:
+      _target_: kineo.pipeline.stages.mvs_triangulation.MVSTriangulationStage
+      name: MVS Triangulation
+      order: 90
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.mvs_triangulation.MVSTriangulationRuntimeConfig
+        triangulation_chunk_size: 10
+        use_eigendecomposition: true
+    reference_scale_estimation:
+      _target_: kineo.pipeline.stages.reference_keypoints_scale_estimation.ReferenceKeypointsScaleEstimationStage
+      name: Reference Pose3D Scale Estimation
+      order: 100
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.reference_keypoints_scale_estimation.ReferenceKeypointsScaleEstimationRuntimeConfig
+        pose3d_dir: null
+        min_score: 0.3
+        min_samples_per_bone: 10
+        subject_id_map: null
+    global_scale_application:
+      _target_: kineo.pipeline.stages.global_scale_application.GlobalScaleApplicationStage
+      name: Global Scale Application
+      order: 110
+    scene_reorientation:
+      _target_: kineo.pipeline.stages.scene_reorientation.SceneReorientationStage
+      name: Scene Reorientation
+      order: 120
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.scene_reorientation.SceneReorientationRuntimeConfig
+        min_kps_quantile: 0.01
+    bundle_adjustment_history_rerun_export: null
+    rerun_export: null
+    annotations_export:
+      _target_: kineo.pipeline.stages.annotations_export.AnnotationsExportStage
+      name: Annotations Export
+      order: 170
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.annotations_export.AnnotationsExportRuntimeConfig
+        annotations_keys:
+        - keypoints_3d
+        - cameras_extrinsics
+        - cameras_intrinsics
+        - cameras_temporal
+        - stage_timings
+        excluded_annotations_keys: []
+        not_found_error: false
+        output_path_template: ${output_root_dir}/offline_demo/annotations/{sequence_name}/{annotation_key}.pkl
+    pose3d_npz_export:
+      _target_: kineo.pipeline.stages.pose3d_npz_export.Pose3DNpzExportStage
+      name: Pose3D NPZ Export
+      order: 175
+      runtime_cfg:
+        _target_: kineo.pipeline.stages.pose3d_npz_export.Pose3DNpzExportRuntimeConfig
+        output_path_template: ${output_root_dir}/offline_demo/pose3d/{sequence_name}.npz
+        reference_view_id: view_0
+        gvhmr_metric_scale: true
+smpl_global_scale_estimation_fallback:
+  _target_: kineo.pipeline.stages.smpl_global_scale_estimation.SMPLGlobalScaleEstimationStage
+  name: SMPL Global Scale Estimation
+  joint_regressor_path: ./body_models/smpl/J_regressor_coco.npy
+  smpl_model_path: ./body_models/smpl/SMPL_NEUTRAL_clean.pkl
+  order: 100
+  runtime_cfg:
+    _target_: kineo.pipeline.stages.smpl_global_scale_estimation.SMPLGlobalScaleEstimationRuntimeConfig
+    n_iters: 100

@@ -31,7 +31,7 @@ pipeline:
     moge_intrinsics_estimation:
       _target_: kineo.pipeline.stages.moge_intrinsics_estimation.MoGeIntrinsicsEstimationStage
       name: "MoGe Intrinsics Estimation"
-      model_name_or_path: "Ruicheng/moge-2-vitl"
+      model_name_or_path: "microsoft/moge-2-vitl"
       order: 8
       runtime_cfg:
         _target_: kineo.pipeline.stages.moge_intrinsics_estimation.MoGeIntrinsicsEstimationRuntimeConfig

@@ -17,8 +17,12 @@ from kineo.datasets.keypoints_sequence_dataset import ViewInput
 from kineo.io.frame_sequence_loader import VideoLoader
 from kineo.io.audio_loader import VideoAudioLoader
 import argparse
+import json
 from omegaconf import OmegaConf
 import os
+
+DEFAULT_CONFIG_FILE = "configs/demo/offline/nlf_single_person_sam2.yaml"
+GVHMR_CONFIG_FILE = "configs/demo/offline/gvhmr_keypoints_cpu.yaml"
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
@@ -46,7 +50,19 @@ def create_views(video_paths: list[str], device: torch.device):
         )
     return views
 
-def main(config_file: str, sequence_name: str, video_paths: list[str], batch_size: int | None = None, target_fps: int | None = 50, shared_intrinsics: bool = False, use_cache: bool = False):
+def main(
+    config_file: str,
+    sequence_name: str,
+    video_paths: list[str],
+    batch_size: int | None = None,
+    target_fps: int | None = 50,
+    shared_intrinsics: bool = False,
+    use_cache: bool = False,
+    gvhmr_dir: str | None = None,
+    gvhmr_subject_map: str | None = None,
+    reference_pose3d_dir: str | None = None,
+    reference_subject_map: str | None = None,
+):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print_system_info(device)
 
@@ -61,6 +77,16 @@ def main(config_file: str, sequence_name: str, video_paths: list[str], batch_siz
     cfg.shared_intrinsics = shared_intrinsics
     cfg.use_cache = use_cache
 
+    if gvhmr_dir is not None:
+        configure_gvhmr_inputs(
+            cfg,
+            video_paths,
+            gvhmr_dir,
+            gvhmr_subject_map,
+            reference_pose3d_dir,
+            reference_subject_map,
+        )
+
     pipeline = Pipeline.build_pipeline_from_config(cfg, device)
 
     views = create_views(video_paths, device)
@@ -71,6 +97,75 @@ def main(config_file: str, sequence_name: str, video_paths: list[str], batch_siz
         annotations={},
         gt_annotations={}
     )
+
+
+def configure_gvhmr_inputs(
+    cfg,
+    video_paths: list[str],
+    gvhmr_dir: str,
+    gvhmr_subject_map: str | None,
+    reference_pose3d_dir: str | None,
+    reference_subject_map: str | None,
+):
+    """Point the GVHMR stages of the config at the per-video GVHMR results."""
+    stages = cfg.pipeline.stages
+    if "gvhmr_keypoints_load" not in stages:
+        raise ValueError(
+            "--gvhmr-dir needs a config with a gvhmr_keypoints_load stage, "
+            f"e.g. {GVHMR_CONFIG_FILE}"
+        )
+
+    # One folder per video, named after the video file: <gvhmr_dir>/<video stem>/
+    view_dirs = {}
+    stem_to_view_id = {}
+    for i, video_path in enumerate(video_paths):
+        stem = os.path.splitext(os.path.basename(video_path))[0]
+        view_id = f"view_{i}"
+        view_dir = os.path.join(gvhmr_dir, stem)
+        if not os.path.isdir(view_dir):
+            raise FileNotFoundError(
+                f"No GVHMR results for video '{video_path}': expected the folder {view_dir} "
+                "(one folder per video, named after the video file)."
+            )
+        view_dirs[view_id] = view_dir
+        stem_to_view_id[stem] = view_id
+        print(f"{view_id}: {video_path} <- {view_dir}")
+
+    load_cfg = stages.gvhmr_keypoints_load.runtime_cfg
+    load_cfg.view_dirs = view_dirs
+
+    if gvhmr_subject_map is not None:
+        per_video = _read_json(gvhmr_subject_map)
+        unknown = [stem for stem in per_video if stem not in stem_to_view_id]
+        if unknown:
+            raise ValueError(f"{gvhmr_subject_map}: unknown video(s) {unknown}, expected {list(stem_to_view_id)}")
+        load_cfg.subject_id_map = {stem_to_view_id[stem]: m for stem, m in per_video.items()}
+
+    if reference_pose3d_dir is not None:
+        if "reference_scale_estimation" not in stages:
+            raise ValueError("--reference-pose3d-dir needs a config with a reference_scale_estimation stage")
+        scale_cfg = stages.reference_scale_estimation.runtime_cfg
+        scale_cfg.pose3d_dir = reference_pose3d_dir
+        if reference_subject_map is not None:
+            scale_cfg.subject_id_map = _read_json(reference_subject_map)
+    elif stages.get("reference_scale_estimation") is not None:
+        fallback = cfg.get("smpl_global_scale_estimation_fallback")
+        if fallback is not None and os.path.exists(fallback.smpl_model_path):
+            print("No --reference-pose3d-dir: estimating the metric scale with the SMPL body model.")
+            stages.reference_scale_estimation = fallback
+        else:
+            print(
+                "Warning: no --reference-pose3d-dir and no SMPL model, the reconstruction "
+                "keeps an arbitrary scale (not in meters)."
+            )
+            stages.reference_scale_estimation = None
+            stages.global_scale_application = None
+
+
+def _read_json(path: str):
+    # utf-8-sig also accepts the BOM that Windows editors and PowerShell often write
+    with open(path, "r", encoding="utf-8-sig") as f:
+        return json.load(f)
 
 
 def expand_video_inputs(paths: list[str]) -> list[str]:
@@ -90,16 +185,50 @@ def expand_video_inputs(paths: list[str]) -> list[str]:
 
 def cli():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config-file", type=str, default="configs/demo/offline/nlf_single_person_sam2.yaml")
+    parser.add_argument(
+        "--config-file",
+        type=str,
+        default=None,
+        help=f"Defaults to {DEFAULT_CONFIG_FILE}, or {GVHMR_CONFIG_FILE} with --gvhmr-dir.",
+    )
     parser.add_argument("--sequence-name", type=str, default="offline_demo")
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--target-fps", type=int, default=None)
     parser.add_argument("--shared-intrinsics", action="store_true", default=False)
     parser.add_argument("--use-cache", action="store_true", default=False)
+    parser.add_argument(
+        "--gvhmr-dir",
+        type=str,
+        default=None,
+        help="Use 2D keypoints inferred by GVHMR instead of SAM2 + NLF (runs on CPU). "
+        "Folder holding one sub-folder per video, named after the video file, with "
+        "keypoints_2d_p*.npz (+ optional tracking_results.pt) or a GVHMR demo output.",
+    )
+    parser.add_argument(
+        "--gvhmr-subject-map",
+        type=str,
+        default=None,
+        help='JSON file renaming person ids per video so they match across views, e.g. {"cam02": {"p0": "p1", "p1": "p0"}}.',
+    )
+    parser.add_argument(
+        "--reference-pose3d-dir",
+        type=str,
+        default=None,
+        help="Folder of GVHMR 3D keypoints (one .npy per frame, {subject: (17, 3|4)}) used to set the metric scale.",
+    )
+    parser.add_argument(
+        "--reference-subject-map",
+        type=str,
+        default=None,
+        help='Optional JSON file pairing reconstructed and reference subjects, e.g. {"p0": "aria01", "p1": "aria02"}.',
+    )
     parser.add_argument("video_paths", type=str, nargs="+")
     args = parser.parse_args()
 
     args.video_paths = expand_video_inputs(args.video_paths)
+
+    if args.config_file is None:
+        args.config_file = GVHMR_CONFIG_FILE if args.gvhmr_dir else DEFAULT_CONFIG_FILE
 
     main(
         args.config_file,
@@ -109,6 +238,10 @@ def cli():
         args.target_fps,
         args.shared_intrinsics,
         args.use_cache,
+        gvhmr_dir=args.gvhmr_dir,
+        gvhmr_subject_map=args.gvhmr_subject_map,
+        reference_pose3d_dir=args.reference_pose3d_dir,
+        reference_subject_map=args.reference_subject_map,
     )
 
 if __name__ == "__main__":

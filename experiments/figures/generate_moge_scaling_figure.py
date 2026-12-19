@@ -89,7 +89,7 @@ if __name__ == "__main__":
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    moge_model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal")
+    moge_model = MoGeModel.from_pretrained("microsoft/moge-2-vitl-normal")
     moge_model.to(device)
 
     sequences_file = os.path.join(dataset_dir, "h36m_protocol1_sequences.json")

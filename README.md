@@ -68,6 +68,27 @@ The pipeline will output results in the `outputs/infer_nlf_single_person_sam2/of
     <p><i>3D motion imported into Blender via BVH format for animation or analysis.</i></p>
 </div>
 
+### Offline from GVHMR keypoints (CPU only)
+
+If 2D keypoints were already inferred with [GVHMR](https://github.com/zju3dv/GVHMR) (ViTPose, COCO-17) for every video, Kineo can skip SAM2, MoGe and NLF and only run the calibration, bundle adjustment and triangulation, which works without an NVIDIA GPU and without downloading checkpoints:
+
+```sh
+pixi run kineo-offline-gvhmr --gvhmr-dir ./gvhmr_results --reference-pose3d-dir ./pose3d --sequence-name my_scene --shared-intrinsics ./videos/
+```
+
+`--gvhmr-dir` holds one folder per video, named after the video file (`./videos/cam01.mp4` → `./gvhmr_results/cam01/`), containing either:
+
+- `keypoints_2d_p0.npz`, `keypoints_2d_p1.npz`, … (one per person: `keypoints` `(F, 17, 3)` as `[x, y, score]`, `frame_ids` `(F,)`, `observed_mask` `(F,)`) and optionally `tracking_results.pt` with the person bounding boxes. It must come from the same GVHMR run as the keypoints; boxes that do not contain the keypoints are ignored and rebuilt from the keypoints. Or
+- the output folder of the GVHMR demo (`preprocess/vitpose.pt`, `preprocess/bbx.pt`).
+
+Options:
+
+- `--reference-pose3d-dir`: GVHMR 3D keypoints (one `.npy` per frame holding `{subject: (17, 3|4)}` in meters), used to put the reconstruction in meters by comparing bone lengths. Without it, the SMPL body model is used if downloaded, otherwise the scale stays arbitrary.
+- `--gvhmr-subject-map`: JSON file renaming person ids per video when the trackers numbered people differently, e.g. `{"cam02": {"p0": "p1", "p1": "p0"}}`. Calibration needs the same id for the same person in every view.
+- `--reference-subject-map`: JSON file pairing reconstructed and reference people, e.g. `{"p0": "aria01", "p1": "aria02"}` (optional).
+
+Results (cameras, 3D keypoints, Rerun `.rrd`) are written to `outputs/infer_gvhmr_keypoints/offline_demo/`. This mode does not fit an SMPL mesh, so no `.bvh` is exported. Videos must be synchronized, and at least two views are needed.
+
 ### Online
 
 In online mode, Kineo first performs a short calibration sequence to estimate the camera parameters. After this initial step, the video streams are processed in real time to produce the 3D output. By default, the program uses all available webcams.

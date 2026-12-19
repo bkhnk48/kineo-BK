@@ -41,7 +41,7 @@ pipeline:
     moge_intrinsics_estimation:
       _target_: kineo.pipeline.stages.moge_intrinsics_estimation.MoGeIntrinsicsEstimationStage
       name: "MoGe Intrinsics Estimation"
-      model_name_or_path: "Ruicheng/moge-2-vitl"
+      model_name_or_path: "microsoft/moge-2-vitl"
       order: 8
       runtime_cfg:
         _target_: kineo.pipeline.stages.moge_intrinsics_estimation.MoGeIntrinsicsEstimationRuntimeConfig
@@ -155,7 +155,7 @@ pipeline:
     moge_global_scale_estimation:
       _target_: kineo.pipeline.stages.moge_global_scale_estimation.MoGeGlobalScaleEstimationStage
       name: "MoGe Global Scale Estimation"
-      model_name_or_path: "Ruicheng/moge-2-vitl"
+      model_name_or_path: "microsoft/moge-2-vitl"
       order: 100
       runtime_cfg:
         _target_: kineo.pipeline.stages.moge_global_scale_estimation.MoGeGlobalScaleEstimationRuntimeConfig
@@ -187,7 +187,7 @@ pipeline:
       _target_: kineo.pipeline.stages.moge_scene_reconstruction.MoGeSceneReconstructionStage
       name: "Scene Reconstruction"
       order: 130
-      model_name_or_path: "Ruicheng/moge-2-vitl"
+      model_name_or_path: "microsoft/moge-2-vitl"
       runtime_cfg:
         _target_: kineo.pipeline.stages.moge_scene_reconstruction.MoGeSceneReconstructionRuntimeConfig
         use_half_precision: ${use_half_precision}

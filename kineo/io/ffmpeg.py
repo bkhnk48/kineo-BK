@@ -8,7 +8,9 @@
 # Contact: guillaume.lavoue@enise.ec-lyon.fr
 # -----------------------------------------------------------------------------
 
+import shutil
 import subprocess
+import warnings
 from typing import Dict, Any, Tuple
 import torch
 from tqdm import tqdm
@@ -133,6 +135,9 @@ def get_frames_timing_info(
     stream_idx: int = 0,
     device: torch.device = "cpu",
 ) -> Tuple[torch.Tensor, torch.Tensor]:
+    if shutil.which("ffprobe") is None:
+        return _get_constant_rate_frames_timing_info(video_path, device)
+
     p = subprocess.Popen(
         [
             "ffprobe",
@@ -171,6 +176,40 @@ def get_frames_timing_info(
 
     frames_pts_ns, indices = torch.sort(frames_pts_ns)
     frames_duration_ns = frames_duration_ns[indices]
+    return frames_pts_ns, frames_duration_ns
+
+
+_warned_missing_ffprobe = False
+
+
+def _get_constant_rate_frames_timing_info(
+    video_path: str, device: torch.device = "cpu"
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Frame timestamps from OpenCV, assuming a constant frame rate (used when ffprobe is missing)."""
+    import cv2
+
+    global _warned_missing_ffprobe
+    if not _warned_missing_ffprobe:
+        warnings.warn(
+            "ffprobe not found on PATH: assuming constant frame rate videos. "
+            "Install ffmpeg for exact timestamps of variable frame rate videos."
+        )
+        _warned_missing_ffprobe = True
+
+    capture = cv2.VideoCapture(video_path)
+    if not capture.isOpened():
+        raise IOError(f"Failed to open video file {video_path}")
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    n_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    capture.release()
+    if not fps or fps <= 0:
+        raise ValueError(f"Cannot read the frame rate of {video_path}; install ffmpeg (ffprobe).")
+
+    frame_duration_ns = int(round(1e9 / fps))
+    frames_pts_ns = torch.arange(n_frames, dtype=torch.long, device=device) * frame_duration_ns
+    frames_duration_ns = torch.full(
+        (n_frames,), frame_duration_ns, dtype=torch.long, device=device
+    )
     return frames_pts_ns, frames_duration_ns
 
 def get_video_duration(video_path: str) -> float:

@@ -152,7 +152,7 @@ _download_efficienttam_weights = { cmd = "test -f checkpoints/efficienttam_s.pt 
     "checkpoints/efficienttam_s.pt",
 ], description = "Download EfficientTAM weights" }
 
-_download_moge = { cmd = "test -f checkpoints/moge-2-vitl-normal.pt || (mkdir -p checkpoints && hf download Ruicheng/moge-2-vitl-normal model.pt --repo-type model --local-dir checkpoints && mv checkpoints/model.pt checkpoints/moge-2-vitl-normal.pt)", outputs = [
+_download_moge = { cmd = "test -f checkpoints/moge-2-vitl-normal.pt || (mkdir -p checkpoints && hf download microsoft/moge-2-vitl-normal model.pt --repo-type model --local-dir checkpoints && mv checkpoints/model.pt checkpoints/moge-2-vitl-normal.pt)", outputs = [
     "checkpoints/moge-2-vitl-normal.pt",
 ], description = "Download MoGe model" }
 
@@ -180,6 +180,7 @@ download-checkpoints = { depends-on = [
 
 kineo-offline = { depends-on = ["download-checkpoints"], cmd = "kineo-offline" }
 kineo-online = { depends-on = ["download-checkpoints"], cmd = "kineo-online" }
+kineo-offline-gvhmr = { cmd = "kineo-offline --config-file configs/demo/offline/gvhmr_keypoints_cpu.yaml", description = "Offline demo on keypoints inferred by GVHMR (pass --gvhmr-dir), CPU only, no checkpoint download" }
 
 lock = { cmd = "pixi lock", description = "Refresh pixi lockfiles" }
 

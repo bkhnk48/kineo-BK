@@ -30,6 +30,12 @@ from typing import TypeVar, Generic
 RuntimeConfigType = TypeVar("RuntimeConfigType")
 
 
+def _synchronize(device: torch.device) -> None:
+    # torch.cuda.synchronize() raises on machines without a CUDA driver.
+    if device.type == "cuda" and torch.cuda.is_available():
+        torch.cuda.synchronize(device)
+
+
 class PipelineStage(ABC, Generic[RuntimeConfigType]):
     def __init__(
         self,
@@ -160,7 +166,7 @@ class Pipeline:
             ):
                 stage_cfg = stage.dynamic_runtime_cfg[sequence_name]
 
-            torch.cuda.synchronize()
+            _synchronize(self.device)
             start_time = perf_counter()
             try:
                 stage.forward(
@@ -174,7 +180,7 @@ class Pipeline:
             except Exception as e:
                 print(f"Error in stage {stage_name}: {e}")
                 raise e
-            torch.cuda.synchronize()
+            _synchronize(self.device)
             end_time = perf_counter()
 
             all_stages_timings.append(
