@@ -22,7 +22,7 @@ Arrays (T frames, P subjects, J joints, V views; NaN where a subject has no 3D a
   keypoints_3d_ref_cam_metric (T,P,J,3)  metric_scale * keypoints_3d_ref_cam, meters
   view_ids, camera_names (V,), R (V,3,3), t (V,3) world -> camera, K (V,3,3), dist (V,D), distortion_model (V,),
   resolution_hw (V,2), subject_track_map (V,P): GVHMR track of each Kineo subject in each view ("" if none),
-  reference_view_id, reference_camera, skip_unobserved, keypoints_format, time_offsets_s (V,)
+  reference_view_id, reference_camera, skip_unobserved, subject_association, keypoints_format, time_offsets_s (V,)
 GVHMR frames are taken to be the global frames, which holds when --target-fps is the videos' frame rate.
 """
 
@@ -87,9 +87,13 @@ class Pose3DNpzExportStage(PipelineStage[Pose3DNpzExportRuntimeConfig]):
         valid = np.isfinite(X).all(axis=(2, 3))
 
         view_ids = [v["view_id"] for v in views]
-        gvhmr_cfg = next((s.runtime_cfg for s in pipeline.stages if isinstance(s, GVHMRKeypointsLoadStage)), None)
+        gvhmr_stage = next((s for s in pipeline.stages if isinstance(s, GVHMRKeypointsLoadStage)), None)
+        gvhmr_cfg = gvhmr_stage.runtime_cfg if gvhmr_stage is not None else None
         view_dirs = (_to_container(gvhmr_cfg.view_dirs) or {}) if gvhmr_cfg is not None else {}
-        subject_map = (_to_container(gvhmr_cfg.subject_id_map) or {}) if gvhmr_cfg is not None else {}
+        # ids as the load stage resolved them (subject_id_map or Hungarian association)
+        subject_map = getattr(gvhmr_stage, "resolved_subject_id_map", None) or (
+            (_to_container(gvhmr_cfg.subject_id_map) or {}) if gvhmr_cfg is not None else {}
+        )
         camera_names = [Path(view_dirs[v]).name if v in view_dirs else v for v in view_ids]
 
         extr = {a.view_id: a for a in annotations[runtime_cfg.cameras_extrinsics_key]}
@@ -144,6 +148,7 @@ class Pose3DNpzExportStage(PipelineStage[Pose3DNpzExportRuntimeConfig]):
             reference_view_id=np.array(runtime_cfg.reference_view_id),
             reference_camera=np.array(camera_names[ref]),
             skip_unobserved=np.array(bool(gvhmr_cfg.skip_unobserved) if gvhmr_cfg is not None else False),
+            subject_association=np.array(str(gvhmr_cfg.subject_association) if gvhmr_cfg is not None else ""),
             keypoints_format=np.array(kps[0].format if kps else ""),
             time_offsets_s=np.array([offsets.get(v, 0.0) for v in view_ids]),
         )

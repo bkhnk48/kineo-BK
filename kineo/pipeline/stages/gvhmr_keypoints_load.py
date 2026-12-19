@@ -27,6 +27,26 @@ Produces the "keypoints_2d" and "bboxes_2d" annotations and, when no stage has
 provided them yet, initial "cameras_intrinsics" using GVHMR's own default
 pinhole guess (focal length = image diagonal), refined later by bundle
 adjustment.
+
+Cross-view identities. Calibration needs a given subject id to be the same
+person in every view. Two modes (runtime_cfg.subject_association):
+
+* "map": ids are kept as the trackers numbered them, renamed by subject_id_map
+  (--gvhmr-subject-map) when given;
+* "hungarian": every view is matched to the reference view without ground
+  truth, calibration or intrinsics, from GVHMR's own 3D results
+  (<view_dir>/hmr4d_results_<person>.pt, smpl_params_incam). For two tracks of
+  the same person seen by two static cameras:
+    - G_ref(t) G_other(t)^T, G = global_orient (body -> camera), is the constant
+      camera-to-camera rotation, whereas for two different people it drifts as
+      they turn independently: c_rot = median angle to the chordal mean;
+    - the local joint rotations (body_pose) do not depend on the viewpoint:
+      c_pose = median geodesic angle between them.
+  cost = weighted mean of c_rot and c_pose (degrees) over the frames both tracks
+  observed; scipy's linear_sum_assignment picks the matching, and a pair costing
+  more than association_max_cost_deg is left unmatched (bystander, wrong track).
+  Matched tracks take the id of their reference-view track; unmatched ones get a
+  "<view_id>_<person>" id of their own.
 """
 
 from __future__ import annotations
@@ -68,6 +88,14 @@ class GVHMRKeypointsLoadRuntimeConfig:
     # Optional renaming of the per-view person ids so that the same person has
     # the same id in every view, e.g. {"view_1": {"p0": "p1", "p1": "p0"}}.
     subject_id_map: dict[str, dict[str, str]] | None = None
+    # "map" (subject_id_map, or ids as numbered by the trackers) or "hungarian"
+    # (ground-truth-free matching to the reference view, see the module docstring).
+    subject_association: str = "map"
+    association_reference_view: str = "view_0"
+    association_min_overlap_frames: int = 30
+    association_max_cost_deg: float = 25.0
+    association_weight_rot: float = 1.0
+    association_weight_pose: float = 1.0
     # Drop frames where the tracker did not actually observe the person.
     skip_unobserved: bool = True
     # Keypoints scoring below this are ignored when building a bbox from keypoints.
@@ -128,6 +156,27 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
                 "Set runtime_cfg.view_dirs (or pass --gvhmr-dir to kineo-offline)."
             )
 
+        tracks_per_view = {v["view_id"]: _load_view_tracks(Path(view_dirs[v["view_id"]])) for v in views}
+
+        if runtime_cfg.subject_association == "hungarian":
+            if subject_id_map:
+                raise ValueError(
+                    "subject_association='hungarian' computes the cross-view ids itself: "
+                    "do not also pass subject_id_map (--gvhmr-subject-map)."
+                )
+            subject_id_map = _hungarian_subject_map(tracks_per_view, view_dirs, runtime_cfg)
+        elif runtime_cfg.subject_association != "map":
+            raise ValueError(
+                f"subject_association must be 'map' or 'hungarian', got {runtime_cfg.subject_association!r}"
+            )
+        # Read back by later stages (e.g. the pose3d npz export) to know which track each subject is.
+        self.resolved_subject_id_map = {
+            view_id: {
+                t.local_id: str(subject_id_map.get(view_id, {}).get(t.local_id, t.local_id)) for t in tracks
+            }
+            for view_id, tracks in tracks_per_view.items()
+        }
+
         keypoints_annotations: list[Keypoints2DAnnotation] = []
         bboxes_annotations: list[BBox2DAnnotation] = []
         subjects_per_view: dict[str, list[str]] = {}
@@ -139,7 +188,7 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
             img_h, img_w = view["frame_loader"].resolution_hw
             id_map = {str(k): str(v) for k, v in subject_id_map.get(view_id, {}).items()}
 
-            tracks = _load_view_tracks(view_dir)
+            tracks = tracks_per_view[view_id]
             subjects_per_view[view_id] = []
             n_kept = n_out_of_range = 0
 
@@ -218,11 +267,12 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
             absent = [s for s in all_subjects if s not in ids]
             if absent:
                 print(f"[GVHMR] Warning: {view_id} has no data for subject(s) {absent}.")
-        if len(all_subjects) > 1:
+        if len(all_subjects) > 1 and runtime_cfg.subject_association == "map":
             print(
                 "[GVHMR] Several people found: calibration assumes that a given id "
                 "(e.g. 'p0') is the same person in every view. Use subject_id_map "
-                "(--gvhmr-subject-map) if the trackers numbered them differently."
+                "(--gvhmr-subject-map) if the trackers numbered them differently, or "
+                "subject_association='hungarian' (--gvhmr-association hungarian)."
             )
 
         annotations["keypoints_2d"] = Keypoints2DAnnotations(
@@ -242,6 +292,111 @@ def _to_container(value):
     if isinstance(value, (DictConfig, ListConfig)):
         return OmegaConf.to_container(value, resolve=True)
     return value
+
+
+HMR4D_FILE_TEMPLATE = "hmr4d_results_{}.pt"
+
+
+def _hungarian_subject_map(
+    tracks_per_view: dict[str, list[_PersonTrack]],
+    view_dirs: dict[str, str],
+    cfg: GVHMRKeypointsLoadRuntimeConfig,
+) -> dict[str, dict[str, str]]:
+    """Ground-truth-free cross-view ids: every view is matched to the reference view (module docstring)."""
+    from scipy.optimize import linear_sum_assignment
+
+    ref = cfg.association_reference_view
+    if ref not in tracks_per_view:
+        raise ValueError(f"association_reference_view {ref!r} is not one of the views {list(tracks_per_view)}")
+    smpl = {
+        view_id: {t.local_id: _load_hmr4d_rotations(Path(view_dirs[view_id]), t.local_id) for t in tracks}
+        for view_id, tracks in tracks_per_view.items()
+    }
+    ref_ids = [t.local_id for t in tracks_per_view[ref]]
+    subject_map: dict[str, dict[str, str]] = {ref: {i: i for i in ref_ids}}
+
+    for view_id, tracks in tracks_per_view.items():
+        if view_id == ref:
+            continue
+        other_ids = [t.local_id for t in tracks]
+        n, m = len(ref_ids), len(other_ids)
+        cost = np.full((n, m), np.inf)
+        detail = {}
+        for a, ra in enumerate(ref_ids):
+            for b, ob in enumerate(other_ids):
+                c = _association_cost(smpl[ref][ra], smpl[view_id][ob], cfg)
+                if c is not None:
+                    cost[a, b] = c[0]
+                    detail[(ra, ob)] = c
+        # Square problem with "unmatched" slots: leaving one side of a pair unmatched costs
+        # max_cost / 2, so a pair is kept only when it costs less than max_cost.
+        big = 1e6
+        half = cfg.association_max_cost_deg / 2.0
+        full = np.full((n + m, m + n), big)
+        full[:n, :m] = np.where(np.isfinite(cost), cost, big)
+        full[np.arange(n), m + np.arange(n)] = half
+        full[n + np.arange(m), np.arange(m)] = half
+        full[n:, m:] = 0.0
+        rows, cols = linear_sum_assignment(full)
+
+        view_map = {ob: f"{view_id}_{ob}" for ob in other_ids}
+        for r, c in zip(rows, cols):
+            if r < n and c < m and np.isfinite(cost[r, c]) and cost[r, c] < cfg.association_max_cost_deg:
+                view_map[other_ids[c]] = ref_ids[r]
+        subject_map[view_id] = view_map
+
+        print(f"[GVHMR] Hungarian association {view_id} -> {ref} (cost = weighted mean of c_rot, c_pose, degrees):")
+        for (ra, ob), (c, c_rot, c_pose, n_frames) in sorted(detail.items()):
+            chosen = " <- matched" if view_map[ob] == ra else ""
+            print(
+                f"[GVHMR]   {ref}:{ra} vs {view_id}:{ob}: cost {c:5.1f} "
+                f"(c_rot {c_rot:5.1f}, c_pose {c_pose:5.1f}, {n_frames} frames){chosen}"
+            )
+        unmatched = [ob for ob, s in view_map.items() if s not in ref_ids]
+        if unmatched:
+            print(f"[GVHMR]   {view_id}: no match for {unmatched}, kept as separate subject(s).")
+    return subject_map
+
+
+def _load_hmr4d_rotations(view_dir: Path, local_id: str) -> dict:
+    path = view_dir / HMR4D_FILE_TEMPLATE.format(local_id)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"subject_association='hungarian' needs GVHMR's 3D results next to the keypoints: {path} is missing."
+        )
+    r = _torch_load(path)
+    params = r["smpl_params_incam"]
+    global_orient = np.asarray(params["global_orient"], dtype=np.float64).reshape(-1, 3)
+    body_pose = np.asarray(params["body_pose"], dtype=np.float64).reshape(global_orient.shape[0], -1, 3)
+    n = global_orient.shape[0]
+    frame_ids = np.asarray(r["frame_ids"], dtype=np.int64).reshape(-1) if "frame_ids" in r else np.arange(n)
+    observed = np.asarray(r["observed_mask"], dtype=bool).reshape(-1) if "observed_mask" in r else np.ones(n, bool)
+    return {"frame_ids": frame_ids, "observed": observed, "global_orient": global_orient, "body_pose": body_pose}
+
+
+def _association_cost(a: dict, b: dict, cfg: GVHMRKeypointsLoadRuntimeConfig):
+    """(cost, c_rot, c_pose, n_frames) over the frames both tracks observed, or None if too few."""
+    from scipy.spatial.transform import Rotation
+
+    ia = {int(f): i for i, f in enumerate(a["frame_ids"]) if a["observed"][i]}
+    ib = {int(f): i for i, f in enumerate(b["frame_ids"]) if b["observed"][i]}
+    common = sorted(set(ia) & set(ib))
+    if len(common) < cfg.association_min_overlap_frames:
+        return None
+    ra = [ia[f] for f in common]
+    rb = [ib[f] for f in common]
+
+    # Implied rotation between the two cameras; constant over time for the same person.
+    rel = Rotation.from_rotvec(a["global_orient"][ra]) * Rotation.from_rotvec(b["global_orient"][rb]).inv()
+    c_rot = float(np.degrees(np.median((rel.mean().inv() * rel).magnitude())))
+
+    pa = Rotation.from_rotvec(a["body_pose"][ra].reshape(-1, 3))
+    pb = Rotation.from_rotvec(b["body_pose"][rb].reshape(-1, 3))
+    c_pose = float(np.degrees(np.median((pa.inv() * pb).magnitude())))
+
+    w_rot, w_pose = cfg.association_weight_rot, cfg.association_weight_pose
+    cost = (w_rot * c_rot + w_pose * c_pose) / max(w_rot + w_pose, 1e-9)
+    return cost, c_rot, c_pose, len(common)
 
 
 def _load_view_tracks(view_dir: Path) -> list[_PersonTrack]:

@@ -1,5 +1,6 @@
 # Batch variant of gvhmr_keypoints_cpu.yaml for evaluation runs over many camera pairs.
 # - unmasked: every GVHMR frame is kept (skip_unobserved False), frames the tracker did not see included
+# - cross-view ids matched without ground truth (subject_association hungarian, needs hmr4d_results_pX.pt)
 # - no Rerun recordings; annotations limited to the 3D keypoints, cameras and timings
 # - pose3d_npz_export writes <output_root_dir>/offline_demo/pose3d/<sequence_name>.npz (see the stage docstring);
 #   put hmr4d_results_pX.pt next to keypoints_2d_pX.npz in each GVHMR folder to get the GT-free metric scale
@@ -21,6 +22,7 @@ pipeline:
         view_dirs: {}
         subject_id_map: null
         skip_unobserved: false
+        subject_association: hungarian
         bbox_keypoint_min_score: 0.3
         bbox_margin: 0.1
         estimate_intrinsics: true

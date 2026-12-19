@@ -62,6 +62,7 @@ def main(
     gvhmr_subject_map: str | None = None,
     reference_pose3d_dir: str | None = None,
     reference_subject_map: str | None = None,
+    gvhmr_association: str | None = None,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print_system_info(device)
@@ -85,6 +86,7 @@ def main(
             gvhmr_subject_map,
             reference_pose3d_dir,
             reference_subject_map,
+            gvhmr_association,
         )
 
     pipeline = Pipeline.build_pipeline_from_config(cfg, device)
@@ -106,6 +108,7 @@ def configure_gvhmr_inputs(
     gvhmr_subject_map: str | None,
     reference_pose3d_dir: str | None,
     reference_subject_map: str | None,
+    gvhmr_association: str | None = None,
 ):
     """Point the GVHMR stages of the config at the per-video GVHMR results."""
     stages = cfg.pipeline.stages
@@ -133,6 +136,8 @@ def configure_gvhmr_inputs(
 
     load_cfg = stages.gvhmr_keypoints_load.runtime_cfg
     load_cfg.view_dirs = view_dirs
+    if gvhmr_association is not None:
+        load_cfg.subject_association = gvhmr_association
 
     if gvhmr_subject_map is not None:
         per_video = _read_json(gvhmr_subject_map)
@@ -211,6 +216,14 @@ def cli():
         help='JSON file renaming person ids per video so they match across views, e.g. {"cam02": {"p0": "p1", "p1": "p0"}}.',
     )
     parser.add_argument(
+        "--gvhmr-association",
+        choices=["map", "hungarian"],
+        default=None,
+        help="How person ids are matched across views: 'map' keeps the tracker ids (renamed by --gvhmr-subject-map), "
+        "'hungarian' matches every view to the first one without ground truth from GVHMR's hmr4d_results_<person>.pt. "
+        "Defaults to the config's subject_association.",
+    )
+    parser.add_argument(
         "--reference-pose3d-dir",
         type=str,
         default=None,
@@ -242,6 +255,7 @@ def cli():
         gvhmr_subject_map=args.gvhmr_subject_map,
         reference_pose3d_dir=args.reference_pose3d_dir,
         reference_subject_map=args.reference_subject_map,
+        gvhmr_association=args.gvhmr_association,
     )
 
 if __name__ == "__main__":
