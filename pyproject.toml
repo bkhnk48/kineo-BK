@@ -57,7 +57,7 @@ kineo = { path = ".", editable = true }
 moge = { git = "https://github.com/microsoft/MoGe.git", rev = "07444410f1e33f402353b99d6ccd26bd31e469e8" }
 # Shared GVHMR cross-view track association (--gvhmr-association hungarian); AlignFuse, MUC and
 # UncalibPose must pin the same tag to read and write the same association files.
-track-assoc = { git = "https://github.com/bkhnk48/track-assoc.git", tag = "v1.0.0" }
+track-assoc = { git = "https://github.com/bkhnk48/track-assoc.git", tag = "v1.1.0" }
 
 torch = { version = "==2.10.*", index = "https://download.pytorch.org/whl/cu128" }
 torchvision = { version = "==0.25.0", index = "https://download.pytorch.org/whl/cu128" }

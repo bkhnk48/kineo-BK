@@ -172,7 +172,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/EasternJournalist/pipeline.git?rev=866f059d2a05cde05e4a52211ec5051fd5f276d6#866f059d2a05cde05e4a52211ec5051fd5f276d6
       - pypi: git+https://github.com/EasternJournalist/utils3d.git?rev=3fab839f0be9931dac7c8488eb0e1600c236e183#3fab839f0be9931dac7c8488eb0e1600c236e183
-      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
       - pypi: git+https://github.com/cjaverliat/sam2.git?rev=6f43c2eb3db1da4811a8165f64ac23616f16dd36#6f43c2eb3db1da4811a8165f64ac23616f16dd36
       - pypi: git+https://github.com/microsoft/MoGe.git?rev=07444410f1e33f402353b99d6ccd26bd31e469e8#07444410f1e33f402353b99d6ccd26bd31e469e8
       - pypi: https://download-r2.pytorch.org/whl/cu128/torch-2.10.0%2Bcu128-cp310-cp310-manylinux_2_28_x86_64.whl
@@ -387,7 +387,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/EasternJournalist/pipeline.git?rev=866f059d2a05cde05e4a52211ec5051fd5f276d6#866f059d2a05cde05e4a52211ec5051fd5f276d6
       - pypi: git+https://github.com/EasternJournalist/utils3d.git?rev=3fab839f0be9931dac7c8488eb0e1600c236e183#3fab839f0be9931dac7c8488eb0e1600c236e183
-      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
       - pypi: git+https://github.com/cjaverliat/sam2.git?rev=6f43c2eb3db1da4811a8165f64ac23616f16dd36#6f43c2eb3db1da4811a8165f64ac23616f16dd36
       - pypi: git+https://github.com/microsoft/MoGe.git?rev=07444410f1e33f402353b99d6ccd26bd31e469e8#07444410f1e33f402353b99d6ccd26bd31e469e8
       - pypi: https://download-r2.pytorch.org/whl/cu128/torch-2.10.0%2Bcu128-cp310-cp310-win_amd64.whl
@@ -627,7 +627,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/EasternJournalist/pipeline.git?rev=866f059d2a05cde05e4a52211ec5051fd5f276d6#866f059d2a05cde05e4a52211ec5051fd5f276d6
       - pypi: git+https://github.com/EasternJournalist/utils3d.git?rev=3fab839f0be9931dac7c8488eb0e1600c236e183#3fab839f0be9931dac7c8488eb0e1600c236e183
-      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
       - pypi: git+https://github.com/cjaverliat/sam2.git?rev=6f43c2eb3db1da4811a8165f64ac23616f16dd36#6f43c2eb3db1da4811a8165f64ac23616f16dd36
       - pypi: git+https://github.com/microsoft/MoGe.git?rev=07444410f1e33f402353b99d6ccd26bd31e469e8#07444410f1e33f402353b99d6ccd26bd31e469e8
       - pypi: https://download-r2.pytorch.org/whl/cu128/torch-2.10.0%2Bcu128-cp310-cp310-manylinux_2_28_x86_64.whl
@@ -849,7 +849,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/EasternJournalist/pipeline.git?rev=866f059d2a05cde05e4a52211ec5051fd5f276d6#866f059d2a05cde05e4a52211ec5051fd5f276d6
       - pypi: git+https://github.com/EasternJournalist/utils3d.git?rev=3fab839f0be9931dac7c8488eb0e1600c236e183#3fab839f0be9931dac7c8488eb0e1600c236e183
-      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
       - pypi: git+https://github.com/cjaverliat/sam2.git?rev=6f43c2eb3db1da4811a8165f64ac23616f16dd36#6f43c2eb3db1da4811a8165f64ac23616f16dd36
       - pypi: git+https://github.com/microsoft/MoGe.git?rev=07444410f1e33f402353b99d6ccd26bd31e469e8#07444410f1e33f402353b99d6ccd26bd31e469e8
       - pypi: https://download-r2.pytorch.org/whl/cu128/torch-2.10.0%2Bcu128-cp310-cp310-win_amd64.whl
@@ -1047,7 +1047,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/EasternJournalist/pipeline.git?rev=866f059d2a05cde05e4a52211ec5051fd5f276d6#866f059d2a05cde05e4a52211ec5051fd5f276d6
       - pypi: git+https://github.com/EasternJournalist/utils3d.git?rev=3fab839f0be9931dac7c8488eb0e1600c236e183#3fab839f0be9931dac7c8488eb0e1600c236e183
-      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
       - pypi: git+https://github.com/cjaverliat/mmcv.git?rev=d2ac7cfdd53bca611be00630e1ec84f18565e2a4#d2ac7cfdd53bca611be00630e1ec84f18565e2a4
       - pypi: git+https://github.com/cjaverliat/mmdetection.git?rev=2c6c427aad632694494c9bb17d6239f163e4ab04#2c6c427aad632694494c9bb17d6239f163e4ab04
       - pypi: git+https://github.com/cjaverliat/mmpose.git?rev=111d9b3a1e15d417925e5bf66211fe1b4517ae6c#111d9b3a1e15d417925e5bf66211fe1b4517ae6c
@@ -1287,7 +1287,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/EasternJournalist/pipeline.git?rev=866f059d2a05cde05e4a52211ec5051fd5f276d6#866f059d2a05cde05e4a52211ec5051fd5f276d6
       - pypi: git+https://github.com/EasternJournalist/utils3d.git?rev=3fab839f0be9931dac7c8488eb0e1600c236e183#3fab839f0be9931dac7c8488eb0e1600c236e183
-      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+      - pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
       - pypi: git+https://github.com/cjaverliat/mmcv.git?rev=d2ac7cfdd53bca611be00630e1ec84f18565e2a4#d2ac7cfdd53bca611be00630e1ec84f18565e2a4
       - pypi: git+https://github.com/cjaverliat/mmdetection.git?rev=2c6c427aad632694494c9bb17d6239f163e4ab04#2c6c427aad632694494c9bb17d6239f163e4ab04
       - pypi: git+https://github.com/cjaverliat/mmpose.git?rev=111d9b3a1e15d417925e5bf66211fe1b4517ae6c#111d9b3a1e15d417925e5bf66211fe1b4517ae6c
@@ -5877,9 +5877,9 @@ packages:
   - scipy
   - matplotlib
   requires_python: '>=3.7'
-- pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.0.0#208e9ea78ecae27e27b31a2aba524c39cda530e8
+- pypi: git+https://github.com/bkhnk48/track-assoc.git?tag=v1.1.0#8376dd2fb1c394eb719aa6116a326630c5d150fa
   name: track-assoc
-  version: 1.0.0
+  version: 1.1.0
   requires_dist:
   - numpy
   - scipy
