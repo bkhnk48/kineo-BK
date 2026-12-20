@@ -43,6 +43,7 @@ dev = ["ruff", "pytest", "pyrefly", "google-api-python-client"]
 [project.scripts]
 kineo-offline = "kineo.demo.offline.demo:cli"
 kineo-online = "kineo.demo.online.demo:cli"
+kineo-gvhmr-split = "kineo.io.gvhmr_bundle:cli"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -184,6 +185,7 @@ download-checkpoints = { depends-on = [
 kineo-offline = { depends-on = ["download-checkpoints"], cmd = "kineo-offline" }
 kineo-online = { depends-on = ["download-checkpoints"], cmd = "kineo-online" }
 kineo-offline-gvhmr = { cmd = "kineo-offline --config-file configs/demo/offline/gvhmr_keypoints_cpu.yaml", description = "Offline demo on keypoints inferred by GVHMR (pass --gvhmr-dir), CPU only, no checkpoint download" }
+gvhmr-split = { cmd = "python -m kineo.io.gvhmr_bundle", description = "Split GVHMR multi-person bundles (gvhmr_results.pkl) into hmr4d_results_<person>.pt files" }
 
 lock = { cmd = "pixi lock", description = "Refresh pixi lockfiles" }
 

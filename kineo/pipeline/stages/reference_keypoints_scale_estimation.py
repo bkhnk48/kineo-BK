@@ -1,6 +1,6 @@
 """
 Estimate the metric scale of the reconstruction from reference 3D keypoints
-(e.g. the COCO-17 "pose3d" inferred by GVHMR), by comparing bone lengths.
+of the same people (e.g. dataset ground truth in meters), by comparing bone lengths.
 
 Calibration from 2D keypoints only recovers the scene up to scale. Bone lengths
 do not depend on time or on the coordinate frame, so comparing the median length

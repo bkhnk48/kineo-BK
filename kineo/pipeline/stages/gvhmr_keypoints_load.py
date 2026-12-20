@@ -13,10 +13,17 @@ Each view needs its own folder. Two layouts are supported:
        <view_dir>/keypoints_2d_p0.npz   # keypoints (F, 17, 3) = [x, y, score]
        <view_dir>/keypoints_2d_p1.npz   # frame_ids (F,), observed_mask (F,)
        <view_dir>/tracking_results.pt   # optional, {"p0": {"bbx_xyxy": (F, 4), ...}, ...}
+       <view_dir>/gvhmr_results.pkl     # optional, GVHMR 3D results of every person
+       <view_dir>/hmr4d_results_p0.pt   # optional, GVHMR 3D results of one person
 
    tracking_results.pt must come from the same GVHMR run as the keypoints
    (same person order and frames); boxes that do not match the keypoints are
    detected and replaced by boxes built from the keypoints.
+
+   A gvhmr_results.pkl bundle is split into hmr4d_results_<person>.pt files
+   next to it before anything else (runtime_cfg.split_gvhmr_bundle): files
+   already there are kept when they hold the same content, and the run stops
+   when they hold another one (results of another GVHMR run).
 
 2. The output folder of the GVHMR demo (single person, saved as "p0")::
 
@@ -29,8 +36,11 @@ pinhole guess (focal length = image diagonal), refined later by bundle
 adjustment.
 
 Cross-view identities. Calibration needs a given subject id to be the same
-person in every view. Two modes (runtime_cfg.subject_association):
+person in every view. Modes (runtime_cfg.subject_association):
 
+* "auto" (default): "hungarian" when there are several views, every view has
+  GVHMR 3D results (hmr4d_results_*.pt or gvhmr_results.pkl) and no
+  subject_id_map is given; "map" otherwise;
 * "map": ids are kept as the trackers numbered them, renamed by subject_id_map
   (--gvhmr-subject-map) when given;
 * "hungarian": every view is matched to the reference view without ground
@@ -68,6 +78,8 @@ from kineo.annotations import (
     Keypoints2DAnnotationsMetadata,
 )
 from kineo.datasets.keypoints_sequence_dataset import ViewInput
+from kineo.io.gvhmr_bundle import PERSON_FILE_TEMPLATE as PERSON_3D_FILE_TEMPLATE
+from kineo.io.gvhmr_bundle import find_bundle, split_gvhmr_bundle
 from kineo.pipeline.pipeline import Pipeline, PipelineStage
 
 PERSON_FILE_PREFIX = "keypoints_2d_"
@@ -83,9 +95,12 @@ class GVHMRKeypointsLoadRuntimeConfig:
     # Optional renaming of the per-view person ids so that the same person has
     # the same id in every view, e.g. {"view_1": {"p0": "p1", "p1": "p0"}}.
     subject_id_map: dict[str, dict[str, str]] | None = None
-    # "map" (subject_id_map, or ids as numbered by the trackers) or "hungarian"
-    # (ground-truth-free matching with the track-assoc package, see the module docstring).
-    subject_association: str = "map"
+    # "map" (subject_id_map, or ids as numbered by the trackers), "hungarian"
+    # (ground-truth-free matching with the track-assoc package) or "auto"
+    # (hungarian when every view has GVHMR 3D results, see the module docstring).
+    subject_association: str = "auto"
+    # Split each <view_dir>/gvhmr_results.pkl into hmr4d_results_<person>.pt files next to it.
+    split_gvhmr_bundle: bool = True
     association_reference_view: str = "view_0"
     # Folder of the track-assoc files (default: <folder holding the camera folders>/track_assoc).
     association_store_dir: str | None = None
@@ -156,20 +171,39 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
                 "Set runtime_cfg.view_dirs (or pass --gvhmr-dir to kineo-offline)."
             )
 
+        if runtime_cfg.split_gvhmr_bundle:
+            for v in views:
+                _split_gvhmr_bundle(Path(view_dirs[v["view_id"]]))
+
         tracks_per_view = {v["view_id"]: _load_view_tracks(Path(view_dirs[v["view_id"]])) for v in views}
         self.association_files: dict[str, str] = {}
 
-        if runtime_cfg.subject_association == "hungarian":
+        mode = runtime_cfg.subject_association
+        if mode == "auto":
+            no_3d = [v for v in tracks_per_view if not _has_gvhmr_3d(Path(view_dirs[v]))]
+            if len(tracks_per_view) > 1 and not no_3d and not subject_id_map:
+                mode = "hungarian"
+                reason = "every view has GVHMR 3D results"
+            else:
+                mode = "map"
+                reason = (
+                    "subject_id_map given" if subject_id_map
+                    else f"no GVHMR 3D results for {no_3d}" if no_3d
+                    else "single view"
+                )
+            print(f"[GVHMR] Cross-view ids: subject_association auto -> {mode} ({reason})")
+        # Read back by later stages (e.g. the pose3d npz export).
+        self.resolved_subject_association = mode
+
+        if mode == "hungarian":
             if subject_id_map:
                 raise ValueError(
                     "subject_association='hungarian' computes the cross-view ids itself: "
                     "do not also pass subject_id_map (--gvhmr-subject-map)."
                 )
             subject_id_map, self.association_files = _hungarian_subject_map(tracks_per_view, view_dirs, runtime_cfg)
-        elif runtime_cfg.subject_association != "map":
-            raise ValueError(
-                f"subject_association must be 'map' or 'hungarian', got {runtime_cfg.subject_association!r}"
-            )
+        elif mode != "map":
+            raise ValueError(f"subject_association must be 'auto', 'map' or 'hungarian', got {mode!r}")
         # Read back by later stages (e.g. the pose3d npz export) to know which track each subject is.
         self.resolved_subject_id_map = {
             view_id: {
@@ -268,7 +302,7 @@ class GVHMRKeypointsLoadStage(PipelineStage[GVHMRKeypointsLoadRuntimeConfig]):
             absent = [s for s in all_subjects if s not in ids]
             if absent:
                 print(f"[GVHMR] Warning: {view_id} has no data for subject(s) {absent}.")
-        if len(all_subjects) > 1 and runtime_cfg.subject_association == "map":
+        if len(all_subjects) > 1 and mode == "map":
             print(
                 "[GVHMR] Several people found: calibration assumes that a given id "
                 "(e.g. 'p0') is the same person in every view. Use subject_id_map "
@@ -293,6 +327,32 @@ def _to_container(value):
     if isinstance(value, (DictConfig, ListConfig)):
         return OmegaConf.to_container(value, resolve=True)
     return value
+
+
+def _split_gvhmr_bundle(view_dir: Path):
+    """Writes the hmr4d_results_<person>.pt files of <view_dir>/gvhmr_results.pkl that are not there yet."""
+    bundle = find_bundle(view_dir)
+    if bundle is None:
+        return
+    try:
+        written = split_gvhmr_bundle(bundle, keep_matching=True)
+    except FileExistsError as e:
+        raise FileExistsError(
+            f"{e}. These hmr4d_results files and the bundle come from different GVHMR runs: "
+            "keep only one of them in the folder."
+        ) from e
+    except OSError as e:
+        # track-assoc reads the bundle itself, so the association still works without the split files
+        print(f"[GVHMR] Warning: could not split {bundle} ({e}); its hmr4d_results files are missing.")
+        return
+    if written:
+        print(f"[GVHMR] Split {bundle} into {', '.join(p.name for p in written)}")
+    else:
+        print(f"[GVHMR] {bundle}: hmr4d_results files already split")
+
+
+def _has_gvhmr_3d(view_dir: Path) -> bool:
+    return find_bundle(view_dir) is not None or any(view_dir.glob(PERSON_3D_FILE_TEMPLATE.format(person="*")))
 
 
 def _hungarian_subject_map(

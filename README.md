@@ -81,9 +81,25 @@ pixi run kineo-offline-gvhmr --gvhmr-dir ./gvhmr_results --reference-pose3d-dir 
 - `keypoints_2d_p0.npz`, `keypoints_2d_p1.npz`, … (one per person: `keypoints` `(F, 17, 3)` as `[x, y, score]`, `frame_ids` `(F,)`, `observed_mask` `(F,)`) and optionally `tracking_results.pt` with the person bounding boxes. It must come from the same GVHMR run as the keypoints; boxes that do not contain the keypoints are ignored and rebuilt from the keypoints. Or
 - the output folder of the GVHMR demo (`preprocess/vitpose.pt`, `preprocess/bbx.pt`).
 
+GVHMR's SMPL results go in the same folder, used to match people across views: either the multi-person bundle of the camera, `gvhmr_results.pkl` (format `gvhmr-*`), or GVHMR's per-person files `hmr4d_results_p0.pt`, `hmr4d_results_p1.pt`, … So a folder can hold just:
+
+```
+gvhmr_results/cam01/
+  gvhmr_results.pkl
+  keypoints_2d_p0.npz
+  keypoints_2d_p1.npz
+```
+
+At the start of the run, each `gvhmr_results.pkl` is split into `hmr4d_results_<person>.pt` next to it: every person entry is written unchanged, with its numpy arrays turned into torch tensors. Files already there are kept if they hold the same content; if they hold another one (another GVHMR run), the run stops so that you keep only one of the two. The bundle is read with numpy arrays only, so no code from the pickle runs. It holds no 2D keypoints: `keypoints_2d_*.npz` are still needed. The split can also be run on its own (`-o <folder>` for a single bundle, `--overwrite` to replace existing files):
+
+```sh
+pixi run gvhmr-split ./gvhmr_results/cam01 ./gvhmr_results/cam02   # folders holding gvhmr_results.pkl, or the .pkl files
+```
+
 Options:
 
-- `--reference-pose3d-dir`: GVHMR 3D keypoints (one `.npy` per frame holding `{subject: (17, 3|4)}` in meters), used to put the reconstruction in meters by comparing bone lengths. Without it, the SMPL body model is used if downloaded, otherwise the scale stays arbitrary.
+- `--reference-pose3d-dir`: reference COCO-17 3D keypoints of the same people, such as the dataset ground truth (one `.npy` per frame holding `{subject: (17, 3|4)}` in meters), used to put the reconstruction in meters by comparing bone lengths. Without it, the SMPL body model is used if downloaded, otherwise the scale stays arbitrary.
+- `--gvhmr-association`: how people are matched across views. `hungarian` matches them without ground truth from GVHMR's SMPL results, with the shared [track-assoc](https://github.com/bkhnk48/track-assoc) package (files in `<gvhmr-dir>/track_assoc/`); `map` keeps the tracker ids. The default, `auto`, uses `hungarian` when every video folder has GVHMR SMPL results and no `--gvhmr-subject-map` is given, `map` otherwise.
 - `--gvhmr-subject-map`: JSON file renaming person ids per video when the trackers numbered people differently, e.g. `{"cam02": {"p0": "p1", "p1": "p0"}}`. Calibration needs the same id for the same person in every view.
 - `--reference-subject-map`: JSON file pairing reconstructed and reference people, e.g. `{"p0": "aria01", "p1": "aria02"}` (optional).
 

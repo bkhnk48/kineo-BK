@@ -212,7 +212,8 @@ def cli():
         default=None,
         help="Use 2D keypoints inferred by GVHMR instead of SAM2 + NLF (runs on CPU). "
         "Folder holding one sub-folder per video, named after the video file, with "
-        "keypoints_2d_p*.npz (+ optional tracking_results.pt) or a GVHMR demo output.",
+        "keypoints_2d_p*.npz (+ optional gvhmr_results.pkl or hmr4d_results_p*.pt, and tracking_results.pt) "
+        "or a GVHMR demo output. A gvhmr_results.pkl is split into hmr4d_results_p*.pt next to it.",
     )
     parser.add_argument(
         "--gvhmr-subject-map",
@@ -222,12 +223,13 @@ def cli():
     )
     parser.add_argument(
         "--gvhmr-association",
-        choices=["map", "hungarian"],
+        choices=["auto", "map", "hungarian"],
         default=None,
         help="How person ids are matched across views: 'map' keeps the tracker ids (renamed by --gvhmr-subject-map), "
         "'hungarian' matches every view to the first one without ground truth with the shared track-assoc package, "
-        "from GVHMR's hmr4d_results_<person>.pt (reads or writes <gvhmr-dir>/track_assoc/v1/<camA>__<camB>.json). "
-        "Defaults to the config's subject_association.",
+        "from GVHMR's hmr4d_results_<person>.pt (reads or writes <gvhmr-dir>/track_assoc/v1/<camA>__<camB>.json), "
+        "'auto' picks 'hungarian' when every video folder has GVHMR 3D results (gvhmr_results.pkl or "
+        "hmr4d_results_*.pt) and no --gvhmr-subject-map is given. Defaults to the config's subject_association.",
     )
     parser.add_argument(
         "--track-assoc-dir",
@@ -240,7 +242,7 @@ def cli():
         "--reference-pose3d-dir",
         type=str,
         default=None,
-        help="Folder of GVHMR 3D keypoints (one .npy per frame, {subject: (17, 3|4)}) used to set the metric scale.",
+        help="Folder of reference COCO-17 3D keypoints of the same people in meters, e.g. ground truth (one .npy per frame, {subject: (17, 3|4)}), used to set the metric scale.",
     )
     parser.add_argument(
         "--reference-subject-map",

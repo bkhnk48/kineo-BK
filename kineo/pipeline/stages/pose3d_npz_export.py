@@ -149,7 +149,11 @@ class Pose3DNpzExportStage(PipelineStage[Pose3DNpzExportRuntimeConfig]):
             reference_view_id=np.array(runtime_cfg.reference_view_id),
             reference_camera=np.array(camera_names[ref]),
             skip_unobserved=np.array(bool(gvhmr_cfg.skip_unobserved) if gvhmr_cfg is not None else False),
-            subject_association=np.array(str(gvhmr_cfg.subject_association) if gvhmr_cfg is not None else ""),
+            subject_association=np.array(
+                str(getattr(gvhmr_stage, "resolved_subject_association", gvhmr_cfg.subject_association))
+                if gvhmr_cfg is not None
+                else ""
+            ),
             track_association_files=np.array(
                 [str(getattr(gvhmr_stage, "association_files", {}).get(v, "")) for v in view_ids], dtype=str
             ),
