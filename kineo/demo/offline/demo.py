@@ -24,6 +24,11 @@ import os
 DEFAULT_CONFIG_FILE = "configs/demo/offline/nlf_single_person_sam2.yaml"
 GVHMR_CONFIG_FILE = "configs/demo/offline/gvhmr_keypoints_cpu.yaml"
 
+_STAGES = "kineo.pipeline.stages."
+SFM_INIT_STAGE = _STAGES + "sfm_camera_extrinsics_initialization.SfMCameraExtrinsicsInitializationStage"
+BUNDLE_ADJUSTMENT_STAGE = _STAGES + "bundle_adjustment.BundleAdjustmentStage"
+GVHMR_INIT_MODULE = _STAGES + "gvhmr_camera_extrinsics_initialization."
+
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.benchmark = True
@@ -64,6 +69,7 @@ def main(
     reference_subject_map: str | None = None,
     gvhmr_association: str | None = None,
     track_assoc_dir: str | None = None,
+    gvhmr_camera_init: bool = False,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print_system_info(device)
@@ -90,6 +96,8 @@ def main(
             gvhmr_association,
             track_assoc_dir,
         )
+        if gvhmr_camera_init:
+            use_gvhmr_camera_init(cfg)
 
     pipeline = Pipeline.build_pipeline_from_config(cfg, device)
 
@@ -172,6 +180,33 @@ def configure_gvhmr_inputs(
             stages.global_scale_application = None
 
 
+def use_gvhmr_camera_init(cfg):
+    """--gvhmr-camera-init: cameras initialized from GVHMR's 3D results instead of SfM on the 2D keypoints;
+    bundle adjustment then keeps their rotations and leaves out lens distortion."""
+    stages = cfg.pipeline.stages
+    sfm_keys = [k for k, s in stages.items() if s is not None and s.get("_target_") == SFM_INIT_STAGE]
+    if not sfm_keys:
+        raise ValueError("--gvhmr-camera-init needs a config with an SfM camera extrinsics initialization stage.")
+    order = stages[sfm_keys[0]].order
+    for key in sfm_keys:
+        stages[key] = None
+    stages.gvhmr_camera_extrinsics_initialization = {
+        "_target_": GVHMR_INIT_MODULE + "GVHMRCameraExtrinsicsInitializationStage",
+        "name": "GVHMR Camera Extrinsics Initialization",
+        "order": order,
+        "runtime_cfg": {"_target_": GVHMR_INIT_MODULE + "GVHMRCameraExtrinsicsInitializationRuntimeConfig"},
+    }
+
+    ba_keys = [k for k, s in stages.items() if s is not None and s.get("_target_") == BUNDLE_ADJUSTMENT_STAGE]
+    for key in ba_keys:
+        stages[key].runtime_cfg.optimize_rotation = False
+        stages[key].runtime_cfg.optimize_distortion_coefficients = False
+    print(
+        f"--gvhmr-camera-init: cameras initialized from GVHMR's 3D results (in place of {', '.join(sfm_keys)}); "
+        f"rotations kept and no lens distortion in {', '.join(ba_keys) or 'no bundle adjustment stage'}."
+    )
+
+
 def _read_json(path: str):
     # utf-8-sig also accepts the BOM that Windows editors and PowerShell often write
     with open(path, "r", encoding="utf-8-sig") as f:
@@ -250,8 +285,18 @@ def cli():
         default=None,
         help='Optional JSON file pairing reconstructed and reference subjects, e.g. {"p0": "aria01", "p1": "aria02"}.',
     )
+    parser.add_argument(
+        "--gvhmr-camera-init",
+        action="store_true",
+        default=False,
+        help="Initialize the cameras from GVHMR's 3D results (hmr4d_results_*.pt or gvhmr_results.pkl in every "
+        "video folder) instead of SfM on the 2D keypoints; bundle adjustment then keeps their rotations and leaves "
+        "out lens distortion. Uses no ground truth; helps when few cameras (e.g. 2) constrain the calibration.",
+    )
     parser.add_argument("video_paths", type=str, nargs="+")
     args = parser.parse_args()
+    if args.gvhmr_camera_init and args.gvhmr_dir is None:
+        parser.error("--gvhmr-camera-init needs --gvhmr-dir.")
 
     args.video_paths = expand_video_inputs(args.video_paths)
 
@@ -272,6 +317,7 @@ def cli():
         reference_subject_map=args.reference_subject_map,
         gvhmr_association=args.gvhmr_association,
         track_assoc_dir=args.track_assoc_dir,
+        gvhmr_camera_init=args.gvhmr_camera_init,
     )
 
 if __name__ == "__main__":
