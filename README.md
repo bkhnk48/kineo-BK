@@ -76,6 +76,8 @@ If 2D keypoints were already inferred with [GVHMR](https://github.com/zju3dv/GVH
 pixi run kineo-offline-gvhmr --gvhmr-dir ./gvhmr_results --reference-pose3d-dir ./pose3d --sequence-name my_scene --shared-intrinsics ./videos/
 ```
 
+To run one pair of cameras, and for what the Hungarian matching of people does, see [Running Kineo on one camera pair from GVHMR results](README_GVHMR_PAIR.md).
+
 `--gvhmr-dir` holds one folder per video, named after the video file (`./videos/cam01.mp4` → `./gvhmr_results/cam01/`), containing either:
 
 - `keypoints_2d_p0.npz`, `keypoints_2d_p1.npz`, … (one per person: `keypoints` `(F, 17, 3)` as `[x, y, score]`, `frame_ids` `(F,)`, `observed_mask` `(F,)`) and optionally `tracking_results.pt` with the person bounding boxes. It must come from the same GVHMR run as the keypoints; boxes that do not contain the keypoints are ignored and rebuilt from the keypoints. Or
