@@ -72,6 +72,11 @@ sam2 = { git = "https://github.com/cjaverliat/sam2.git", rev = "6f43c2eb3db1da48
 [tool.pixi.pypi-options]
 no-build-isolation = ["sam2", "chumpy", "mmcv"]
 
+# Python also reads ~/.local/lib/python3.10/site-packages, before the packages of the environment: an old
+# typing_extensions there is enough to break torch, and with it the build of sam2.
+[tool.pixi.activation.env]
+PYTHONNOUSERSITE = "1"
+
 [tool.pixi.dependencies]
 python = "3.10.*"
 pip = "*"
@@ -127,6 +132,9 @@ cudnn = "*"
 [tool.pixi.feature.gvhmr]
 platforms = ["linux-64", "win-64"]
 channels = ["conda-forge"]
+
+[tool.pixi.feature.gvhmr.activation.env]
+PYTHONNOUSERSITE = "1"   # this environment leaves out the default feature, where it is explained
 
 [tool.pixi.feature.gvhmr.dependencies]
 python = "3.10.*"
