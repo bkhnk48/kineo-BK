@@ -121,6 +121,36 @@ cuda-nvtx = "*"
 cuda-profiler-api = "*"
 cudnn = "*"
 
+# What the GVHMR mode imports, and nothing else: CPU torch, no CUDA, no sam2 / MoGe / TensorRT. Nothing is compiled,
+# and the versions are those the mode was tested with. Kineo itself is run from the repository (python -m), because
+# installing it would bring all of its dependencies back.
+[tool.pixi.feature.gvhmr]
+platforms = ["linux-64", "win-64"]
+channels = ["conda-forge"]
+
+[tool.pixi.feature.gvhmr.dependencies]
+python = "3.10.*"
+
+[tool.pixi.feature.gvhmr.pypi-dependencies]
+torch = { version = "==2.10.*", index = "https://download.pytorch.org/whl/cpu" }
+torchvision = { version = "==0.25.0", index = "https://download.pytorch.org/whl/cpu" }
+track-assoc = { git = "https://github.com/bkhnk48/track-assoc.git", tag = "v1.1.0" }
+numpy = "==2.2.6"
+orjson = "==3.11.9"
+hydra-core = "==1.3.3"
+kornia = "==0.8.2"
+onnxruntime = "==1.23.2"
+opencv-python-headless = "==4.13.0.92"
+rerun-sdk = "==0.33.0"
+roma = "==1.5.6"
+smplx = "==0.1.28"
+soundfile = "==0.14.0"
+tqdm = "*"
+
+[tool.pixi.feature.gvhmr.tasks]
+kineo-offline-gvhmr = { cmd = "python -m kineo.demo.offline.demo --config-file configs/demo/offline/gvhmr_keypoints_cpu.yaml", description = "Offline demo on keypoints inferred by GVHMR (pass --gvhmr-dir), CPU only, no checkpoint download" }
+gvhmr-split = { cmd = "python -m kineo.io.gvhmr_bundle", description = "Split GVHMR multi-person bundles (gvhmr_results.pkl) into hmr4d_results_<person>.pt files" }
+
 [tool.pixi.environments]
 
 [tool.pixi.environments.default]
@@ -133,6 +163,10 @@ solve-group = "default"
 
 [tool.pixi.environments.mmlab]
 features = ["mmlab", "cuda128"]
+
+[tool.pixi.environments.gvhmr]
+features = ["gvhmr"]
+no-default-feature = true
 
 [tool.pixi.tasks]
 _download-smpl = { cmd = "test -f body_models/smpl/SMPL_NEUTRAL.pkl || python scripts/download_smpl.py" }
@@ -184,8 +218,6 @@ download-checkpoints = { depends-on = [
 
 kineo-offline = { depends-on = ["download-checkpoints"], cmd = "kineo-offline" }
 kineo-online = { depends-on = ["download-checkpoints"], cmd = "kineo-online" }
-kineo-offline-gvhmr = { cmd = "kineo-offline --config-file configs/demo/offline/gvhmr_keypoints_cpu.yaml", description = "Offline demo on keypoints inferred by GVHMR (pass --gvhmr-dir), CPU only, no checkpoint download" }
-gvhmr-split = { cmd = "python -m kineo.io.gvhmr_bundle", description = "Split GVHMR multi-person bundles (gvhmr_results.pkl) into hmr4d_results_<person>.pt files" }
 
 lock = { cmd = "pixi lock", description = "Refresh pixi lockfiles" }
 

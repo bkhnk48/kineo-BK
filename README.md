@@ -70,7 +70,7 @@ The pipeline will output results in the `outputs/infer_nlf_single_person_sam2/of
 
 ### Offline from GVHMR keypoints (CPU only)
 
-If 2D keypoints were already inferred with [GVHMR](https://github.com/zju3dv/GVHMR) (ViTPose, COCO-17) for every video, Kineo can skip SAM2, MoGe and NLF and only run the calibration, bundle adjustment and triangulation, which works without an NVIDIA GPU and without downloading checkpoints:
+If 2D keypoints were already inferred with [GVHMR](https://github.com/zju3dv/GVHMR) (ViTPose, COCO-17) for every video, Kineo can skip SAM2, MoGe and NLF and only run the calibration, bundle adjustment and triangulation, which works without an NVIDIA GPU and without downloading checkpoints. The first run installs a small environment of its own, `gvhmr` (CPU PyTorch, nothing to compile), so `pixi install` is not needed for this mode:
 
 ```sh
 pixi run kineo-offline-gvhmr --gvhmr-dir ./gvhmr_results --reference-pose3d-dir ./pose3d --sequence-name my_scene --shared-intrinsics ./videos/

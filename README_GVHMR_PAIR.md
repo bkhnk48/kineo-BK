@@ -31,6 +31,8 @@ How to run Kineo on two cameras of the same sequence (here `cam19` and `cam20` o
 pixi run kineo-offline-gvhmr --gvhmr-dir ./001_mma5/gvhmr --sequence-name 001_mma5_cam19_cam20 --target-fps 20 --shared-intrinsics --gvhmr-camera-init ./001_mma5/videos/cam19.mp4 ./001_mma5/videos/cam20.mp4
 ```
 
+The first run installs the small `gvhmr` environment of this mode by itself (about 0.6 GB to download, CPU only, nothing to compile). The full environment of `pixi install`, with CUDA and SAM2, is not needed.
+
 Name the two videos explicitly to run one pair: giving the folder `./001_mma5/videos` instead runs every video in it.
 
 | Parameter | Role |
@@ -105,8 +107,8 @@ The run prints the matching:
 It can also be printed, or made again after a new GVHMR run, on its own:
 
 ```sh
-pixi run track-assoc show ./001_mma5/gvhmr/track_assoc/v1/cam19__cam20.json
-pixi run track-assoc pair --recompute ./001_mma5/gvhmr/cam19 ./001_mma5/gvhmr/cam20
+pixi run -e gvhmr track-assoc show ./001_mma5/gvhmr/track_assoc/v1/cam19__cam20.json
+pixi run -e gvhmr track-assoc pair --recompute ./001_mma5/gvhmr/cam19 ./001_mma5/gvhmr/cam20
 ```
 
 ## 4. Outputs
@@ -149,4 +151,5 @@ These numbers come from a single pair of a single sequence, on which `--gvhmr-ca
 | `Already there with other content than ...` | The `hmr4d_results_*.pt` files and `gvhmr_results.pkl` come from different GVHMR runs: keep only one of them. |
 | `... does not match the GVHMR results on disk` | GVHMR was run again after the matching: use `track-assoc pair --recompute` as above. |
 | `... share N frames of the same people ...` | Too few common frames for `--gvhmr-camera-init` (10 at least): leave the option out. |
+| `Failed to build sam2` ... `PyTorch is not importable` | The full environment is being installed, which this mode does not need: update the repository, and add `-e gvhmr` to `pixi run` for commands other than `kineo-offline-gvhmr` and `gvhmr-split`. |
 | The run starts downloading checkpoints | Use `pixi run kineo-offline-gvhmr`, not `pixi run kineo-offline`. |
